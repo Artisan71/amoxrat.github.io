@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>amoxRAT Image Viewer</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #111;
+      color: #eee;
+      margin: 0;
+      padding: 20px;
+      text-align: center;
+    }
+    h1 { margin-bottom: 10px; }
+    #controls { margin: 20px 0; }
+    #canvas {
+      border: 2px solid #444;
+      background: #222;
+      max-width: 100%;
+      image-rendering: pixelated; /* optional – keeps sharp pixels if low-res */
+    }
+    #error { color: #ff5555; font-weight: bold; }
+    #info { font-size: 0.9em; color: #aaa; }
+  </style>
+</head>
+<body>
+  <h1>amoxRAT Image Viewer</h1>
+  <p>Upload or drag & drop a <strong>.amoxRAT</strong> file to view it</p>
+
+  <div id="controls">
+    <input type="file" id="fileInput" accept=".amoxRAT" />
+  </div>
+
+  <canvas id="canvas"></canvas>
+  <div id="error"></div>
+  <div id="info"></div>
+
+  <script>
+    const fileInput = document.getElementById('fileInput');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const errorDiv = document.getElementById('error');
+    const infoDiv = document.getElementById('info');
+
+    // Handle file selection or drag-drop
+    fileInput.addEventListener('change', handleFile);
+    
+    // Optional: drag & drop support
+    document.body.addEventListener('dragover', e => {
+      e.preventDefault();
+      document.body.style.border = '2px dashed #0f0';
+    });
+    document.body.addEventListener('dragleave', () => {
+      document.body.style.border = 'none';
+    });
+    document.body.addEventListener('drop', e => {
+      e.preventDefault();
+      document.body.style.border = 'none';
+      if (e.dataTransfer.files.length > 0) {
+        handleFile({ target: { files: e.dataTransfer.files } });
+      }
+    });
+
+    function handleFile(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      errorDiv.textContent = '';
+      infoDiv.textContent = '';
+
+      const reader = new FileReader();
+      reader.onload = function(ev) {
+        try {
+          const buffer = ev.target.result;
+          const view = new DataView(buffer);
+
+          // Check magic: "amoxRAT\0" → bytes 97,109,111,120,82,65,84,0
+          const magic = String.fromCharCode(
+            view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3),
+            view.getUint8(4), view.getUint8(5), view.getUint8(6), view.getUint8(7)
+          );
+          if (magic !== 'amoxRAT\0') {
+            throw new Error('Not a valid amoxRAT file (wrong magic header)');
+          }
+
+          const width = view.getUint32(8, true); // little-endian
+          if (width < 1 || width > 32768) {
+            throw new Error('Invalid width: ' + width);
+          }
+
+          const pixelBytes = buffer.byteLength - 12;
+          if (pixelBytes % 4 !== 0) {
+            throw new Error('Pixel data size not divisible by 4');
+          }
+
+          const pixelCount = pixelBytes / 4;
+          const height = Math.floor(pixelCount / width);
+          if (height < 1 || height * width * 4 !== pixelBytes) {
+            throw new Error(`Dimensions mismatch (width=${width}, calculated height=${height})`);
+          }
+
+          canvas.width = width;
+          canvas.height = height;
+          const imgData = ctx.createImageData(width, height);
+          const data = imgData.data;
+
+          let offset = 12; // after header + width
+          let i = 0;
+
+          for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+              const a = view.getUint8(offset++);
+              const r = view.getUint8(offset++);
+              const g = view.getUint8(offset++);
+              const b = view.getUint8(offset++);
+
+              data[i++] = r;   // canvas wants RGBA order
+              data[i++] = g;
+              data[i++] = b;
+              data[i++] = a;
+            }
+          }
+
+          ctx.putImageData(imgData, 0, 0);
+
+          infoDiv.textContent = `Loaded: ${width} × ${height}  (ARGB → RGBA converted)`;
+        } catch (err) {
+          errorDiv.textContent = 'Error: ' + err.message;
+          canvas.width = canvas.height = 1; // clear
+        }
+      };
+
+      reader.readAsArrayBuffer(file);
+    }
+  </script>
+</body>
+</html>
