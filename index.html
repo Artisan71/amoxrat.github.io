@@ -125,7 +125,7 @@
 
           ctx.putImageData(imgData, 0, 0);
 
-          infoDiv.textContent = `Loaded: ${width} × ${height}  (ARGB → RGBA converted)`;
+          infoDiv.textContent = `Loaded: ${width} × ${height}`;
         } catch (err) {
           errorDiv.textContent = 'Error: ' + err.message;
           canvas.width = canvas.height = 1; // clear
